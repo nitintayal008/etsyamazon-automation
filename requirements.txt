@@ -1,0 +1,4 @@
+playwright>=1.48
+requests>=2.32
+Pillow>=10.0
+streamlit>=1.30

@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environment
+venv/
+
+# Environment variables and secrets
+.env
+
+# Database files
+*.db
+pipeline.db
+
+# Logs and local runtime files
+*.log
+*.sqlite3
+
+# IDE/editor directories
+.vscode/
+.idea/
+
+# System files
+.DS_Store
+Thumbs.db
+
+# Browser profile and cached data
+browser_profile/
+
+# Other local config
+settings.json
