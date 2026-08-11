@@ -14,6 +14,7 @@ from pathlib import Path
 
 import streamlit as st
 
+import config
 import db
 
 ROOT = Path(__file__).parent
@@ -22,14 +23,15 @@ LINKS_CSV = ROOT / "links.csv"
 SETTINGS = ROOT / "settings.json"
 ETSY_SCRIPT = ROOT / "etsy_listing.py"
 
-STEPS = ["Scrape", "Recreate images", "Generate listings", "Etsy drafts"]
+STEPS = ["Scrape", "Write prompts", "Recreate images", "Generate listings", "Etsy drafts"]
 VALID_IMG = (".png", ".jpg", ".jpeg", ".webp")
 
 st.set_page_config(page_title="Amazon → Etsy Pipeline", page_icon="🛒", layout="wide")
 st.markdown(
     "<h1 style='margin-bottom:0'>🛒 Amazon → Etsy Pipeline</h1>"
     "<p style='color:gray;margin-top:4px'>Paste links · set numbers · run. "
-    "Scrape → recreate images → title/description/tags → Etsy drafts.</p>",
+    "Scrape → ChatGPT writes the image prompts → Gemini recreates the photos → "
+    "title/description/tags → Etsy drafts.</p>",
     unsafe_allow_html=True,
 )
 
@@ -147,21 +149,64 @@ def has_assets(slug):
 st.header("1 · Run pipeline on new links")
 
 with st.expander("⚠️ First-time setup"):
-    st.markdown("- One-time: `start_chrome.bat`, sign into **Gemini** + **Etsy**. "
-                "After that the pipeline auto-starts Chrome.\n"
+    st.markdown("- One-time: `start_chrome.bat`, sign into **ChatGPT** + **Gemini** "
+                "in that window. After that the pipeline auto-starts Chrome.\n"
+                "- Etsy runs in your everyday Chrome instead: open "
+                "`chrome://inspect/#remote-debugging` there and tick "
+                "**Allow remote debugging for this browser instance** "
+                "(re-tick it after each Chrome restart).\n"
                 "- Click **Allow** if Chrome asks about remote debugging.")
 
 links = st.text_area("Amazon product links (one per line)", height=150,
                      placeholder="https://www.amazon.in/dp/XXXXXXXXXX")
 c1, c2, c3 = st.columns(3)
 download_limit = c1.number_input("Photos to DOWNLOAD / product", 1, 20, 5)
-recreate_limit = c2.number_input("Photos to RECREATE / product", 1, 10, 3)
+recreate_limit = c2.number_input("Images to GENERATE / product", 1, 10, 3,
+                                 help="Also how many prompts ChatGPT is asked to write.")
 price_mult = c3.number_input("Price multiplier (× Amazon)", 1.0, 20.0, 3.0, 0.5)
+
+with st.expander("Etsy listing fields", expanded=True):
+    e1, e2 = st.columns(2)
+    category = e1.text_input(
+        "Category", value="",
+        placeholder="leave blank — Gemini picks one per product",
+        help="Typed into Etsy's category search. Blank means each product uses "
+             "the category Gemini suggested in step 4.")
+    shop_section = e2.text_input(
+        "Shop section (optional)", value="Gift Home Decor",
+        placeholder="leave blank for no section",
+        help="Optional on Etsy. Blank means the listing gets no shop section.")
+    e3, e4 = st.columns(2)
+    processing_profile = e3.text_input(
+        "Processing profile *", value="1-5 days",
+        help="Required by Etsy. Must match a profile name in your shop exactly.")
+    delivery_profile = e4.text_input(
+        "Delivery profile *", value="Free",
+        help="Required by Etsy. Must match a profile name in your shop exactly.")
+    e5, e6 = st.columns(2)
+    who_made = e5.selectbox(
+        "Who made it?", config.WHO_MADE_OPTIONS,
+        index=config.WHO_MADE_OPTIONS.index(config.WHO_MADE)
+        if config.WHO_MADE in config.WHO_MADE_OPTIONS else 0)
+    what_is = e6.selectbox(
+        "What is it?", config.WHAT_IS_OPTIONS,
+        index=config.WHAT_IS_OPTIONS.index(config.WHAT_IS)
+        if config.WHAT_IS in config.WHAT_IS_OPTIONS else 0)
+    st.caption("\\* required — Etsy refuses to save a listing without these. "
+               "Quantity (10) and 'when made' (2020 - 2026) are still fixed in "
+               "etsy_listing.py. SKU comes from the Amazon link "
+               "(https://amzn.in/d/**06JcSLs8** → SKU `06JcSLs8`).")
 
 if st.button("▶ Run pipeline", type="primary", use_container_width=True):
     urls = [ln.strip() for ln in links.splitlines() if ln.strip().lower().startswith("http")]
     if not urls:
         st.error("Paste at least one http(s) Amazon URL.")
+        st.stop()
+    missing = [n for n, v in (("Processing profile", processing_profile),
+                              ("Delivery profile", delivery_profile)) if not v.strip()]
+    if missing:
+        st.error(f"{' and '.join(missing)} is required — Etsy will not save a "
+                 f"listing without it. Fill it in under 'Etsy listing fields'.")
         st.stop()
     with open(LINKS_CSV, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f); w.writerow(["url"])
@@ -171,12 +216,17 @@ if st.button("▶ Run pipeline", type="primary", use_container_width=True):
     SETTINGS.write_text(json.dumps({
         "download_limit": int(download_limit), "recreate_limit": int(recreate_limit),
         "price_mult": float(price_mult), "batch": batch,
+        "category": category.strip(), "shop_section": shop_section.strip(),
+        "processing_profile": processing_profile.strip(),
+        "delivery_profile": delivery_profile.strip(),
+        "who_made": who_made, "what_is": what_is,
         "list_new_only": True, "only_slugs": [],
     }, indent=2), encoding="utf-8")
     st.caption(f"Batch {batch} · {len(urls)} link(s)")
-    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
     proc = subprocess.Popen([str(PY), "-u", "run_all.py"], cwd=str(ROOT), env=env,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            encoding="utf-8", errors="replace", bufsize=1)
     rc = run_stream(proc, show_batch=batch)
     st.success("✅ Done. Check your Etsy drafts.") if rc == 0 else st.error(f"Exited {rc}.")
 
@@ -213,14 +263,32 @@ else:
     picked = [row["product"] for row in edited if row.get("push")]
     if st.button(f"▶ Push {len(picked)} selected to Etsy", disabled=not picked,
                  use_container_width=True):
+        missing = [n for n, v in (("Processing profile", processing_profile),
+                                  ("Delivery profile", delivery_profile)) if not v.strip()]
+        if missing:
+            st.error(f"{' and '.join(missing)} is required — fill it in under "
+                     f"'Etsy listing fields' above.")
+            st.stop()
         base = json.loads(SETTINGS.read_text(encoding="utf-8")) if SETTINGS.exists() else {}
         base["only_slugs"] = picked
+        # Use whatever is currently typed in the Etsy fields above.
+        base.update({"category": category.strip(), "shop_section": shop_section.strip(),
+                     "processing_profile": processing_profile.strip(),
+                     "delivery_profile": delivery_profile.strip(),
+                     "who_made": who_made, "what_is": what_is,
+                     "price_mult": float(price_mult)})
         SETTINGS.write_text(json.dumps(base, indent=2), encoding="utf-8")
         st.caption(f"Pushing: {', '.join(picked)}")
         env = {k: v for k, v in os.environ.items() if k != "SLUG"}
+        env["ETSY_ROOT"] = str(ROOT)
+        env["PYTHONUNBUFFERED"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        env.setdefault("CDP_PORT", os.environ.get("ETSY_CDP_PORT", "9222"))
         src = ETSY_SCRIPT.read_text(encoding="utf-8")
-        proc = subprocess.Popen("browser-harness", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, shell=True, cwd=str(ROOT), env=env)
+        proc = subprocess.Popen([str(PY), "-u", str(ROOT / "browser_harness.py")],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                errors="replace", cwd=str(ROOT), env=env)
         proc.stdin.write(src); proc.stdin.close()
         # simple live log for this one-step push
         act = st.empty()
