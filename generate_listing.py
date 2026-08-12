@@ -65,8 +65,7 @@ with exactly these keys:
 {{
   "title": "SEO-friendly product title, MAXIMUM 135 characters, keyword-rich, describing material, type, capacity and main use. Do NOT include any brand, company, or manufacturer name. Do NOT use the characters &, %, or : more than once.",
   "description": "A catchy but concise description. Do NOT include any brand name. Start with one short hook sentence, then a blank line, then 4-6 bullet points (each line starting with '- ') covering the most important, necessary information (material, capacity/size, key features, uses, care). Use \\n for new lines.",
-  "tags": ["exactly 13 SEO keyword tags", "each 20 characters or fewer", "based on the title and description", "no brand names", "no duplicates"],
-  "category": "The single best-matching Etsy listing category for this product, written exactly as Etsy names it in its category picker (for example 'Home Accents', 'Wall Decor', 'Candle Holders', 'Serving Trays', 'Jewellery Boxes'). Two or three words, no path, no slashes."
+  "tags": ["exactly 13 SEO keyword tags", "each 20 characters or fewer", "based on the title and description", "no brand names", "no duplicates"]
 }}
 
 Rules: title <= 135 chars; exactly 13 tags; each tag <= 20 chars. Output only the json block."""
@@ -172,20 +171,10 @@ def _strip_brand(text, brand):
 # ---------------------------------------------------------------------------
 # Save
 # ---------------------------------------------------------------------------
-def clean_category(category):
-    """Gemini sometimes answers with a path or a sentence; keep the leaf name."""
-    text = str(category or "").strip().strip(".")
-    text = text.split(">")[-1].split("/")[-1].strip()
-    text = re.sub(r"^(category|etsy category)\s*[:-]\s*", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\s+", " ", text).strip(' "\'')
-    return text[:60]
-
-
-def save_listing(folder, title, description, tags, category=""):
+def save_listing(folder, title, description, tags):
     (folder / "listing.json").write_text(
         json.dumps(
-            {"title": title, "description": description, "tags": tags,
-             "category": category},
+            {"title": title, "description": description, "tags": tags},
             indent=2,
             ensure_ascii=False,
         ),
@@ -194,8 +183,7 @@ def save_listing(folder, title, description, tags, category=""):
     txt = (
         f"TITLE ({len(title)} chars):\n{title}\n\n"
         f"DESCRIPTION:\n{description}\n\n"
-        f"TAGS ({len(tags)}):\n{', '.join(tags)}\n\n"
-        f"CATEGORY:\n{category or '(not suggested)'}\n"
+        f"TAGS ({len(tags)}):\n{', '.join(tags)}\n"
     )
     (folder / "listing.txt").write_text(txt, encoding="utf-8")
 
@@ -203,7 +191,7 @@ def save_listing(folder, title, description, tags, category=""):
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
-def run(cdp_port=9223, overwrite=False):
+def run(cdp_port=9222, overwrite=False):
     product_dirs = sorted(d for d in config.DATA_DIR.iterdir() if d.is_dir())
     if not product_dirs:
         print("No product folders in data/. Run scrape.py first.")
@@ -236,11 +224,9 @@ def run(cdp_port=9223, overwrite=False):
                 title = clean_title(data.get("title"), brand)
                 description = clean_description(data.get("description"), brand)
                 tags = clean_tags(data.get("tags"), brand)
-                category = clean_category(data.get("category"))
-                save_listing(pdir, title, description, tags, category)
+                save_listing(pdir, title, description, tags)
                 db.set_stage(pdir.name, "listed")
-                print(f"    ✓ title {len(title)} chars, {len(tags)} tags, "
-                      f"category '{category or '-'}' -> listing.txt / .json")
+                print(f"    ✓ title {len(title)} chars, {len(tags)} tags -> listing.txt / .json")
                 total += 1
             except Exception as e:
                 print(f"    ! error: {e}")
@@ -253,7 +239,7 @@ if __name__ == "__main__":
     import argparse
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cdp-port", type=int, default=9223)
+    ap.add_argument("--cdp-port", type=int, default=9222)
     ap.add_argument("--overwrite", action="store_true",
                     help="Regenerate even if listing.json already exists")
     args = ap.parse_args()

@@ -28,9 +28,5 @@ Thumbs.db
 # Browser profile and cached data
 browser_profile/
 
-# Scraped products, generated images and listings
-data/
-
 # Other local config
 settings.json
-
