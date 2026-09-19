@@ -23,37 +23,45 @@ def _conn():
 
 
 def init():
-    with _conn() as c:
-        c.execute("""
-            CREATE TABLE IF NOT EXISTS products (
-                slug          TEXT PRIMARY KEY,
-                url           TEXT,
-                title         TEXT,
-                price_amazon  TEXT,
-                stage         TEXT,
-                batch         TEXT,
-                etsy_draft_id TEXT,
-                error         TEXT,
-                updated_at    TEXT
-            )
-        """)
-        # migrate older DBs that predate the `batch` column
-        cols = [r[1] for r in c.execute("PRAGMA table_info(products)").fetchall()]
-        if "batch" not in cols:
-            c.execute("ALTER TABLE products ADD COLUMN batch TEXT")
+    conn = _conn()
+    try:
+        with conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS products (
+                    slug          TEXT PRIMARY KEY,
+                    url           TEXT,
+                    title         TEXT,
+                    price_amazon  TEXT,
+                    stage         TEXT,
+                    batch         TEXT,
+                    etsy_draft_id TEXT,
+                    error         TEXT,
+                    updated_at    TEXT
+                )
+            """)
+            # migrate older DBs that predate the `batch` column
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(products)").fetchall()]
+            if "batch" not in cols:
+                conn.execute("ALTER TABLE products ADD COLUMN batch TEXT")
+    finally:
+        conn.close()
 
 
 def upsert(slug, **fields):
     """Insert or update a product row. Always stamps updated_at."""
     init()
     fields["updated_at"] = datetime.now().isoformat(timespec="seconds")
-    with _conn() as c:
-        cols = list(fields.keys())
-        c.execute(
-            f"INSERT INTO products (slug, {', '.join(cols)}) VALUES (?, {', '.join('?' * len(cols))}) "
-            f"ON CONFLICT(slug) DO UPDATE SET {', '.join(f'{k}=excluded.{k}' for k in cols)}",
-            [slug, *fields.values()],
-        )
+    conn = _conn()
+    try:
+        with conn:
+            cols = list(fields.keys())
+            conn.execute(
+                f"INSERT INTO products (slug, {', '.join(cols)}) VALUES (?, {', '.join('?' * len(cols))}) "
+                f"ON CONFLICT(slug) DO UPDATE SET {', '.join(f'{k}=excluded.{k}' for k in cols)}",
+                [slug, *fields.values()],
+            )
+    finally:
+        conn.close()
 
 
 def set_stage(slug, stage, error=None):
@@ -62,15 +70,21 @@ def set_stage(slug, stage, error=None):
 
 def get(slug):
     init()
-    with _conn() as c:
-        r = c.execute("SELECT * FROM products WHERE slug=?", (slug,)).fetchone()
+    conn = _conn()
+    try:
+        r = conn.execute("SELECT * FROM products WHERE slug=?", (slug,)).fetchone()
         return dict(r) if r else None
+    finally:
+        conn.close()
 
 
 def all_rows():
     init()
-    with _conn() as c:
-        return [dict(r) for r in c.execute("SELECT * FROM products ORDER BY slug").fetchall()]
+    conn = _conn()
+    try:
+        return [dict(r) for r in conn.execute("SELECT * FROM products ORDER BY slug").fetchall()]
+    finally:
+        conn.close()
 
 
 def stage_at_least(slug, stage):

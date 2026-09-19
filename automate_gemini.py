@@ -22,6 +22,7 @@ redesigns the page, the SELECTORS block near the top is the only thing to tweak.
 """
 import argparse
 import base64
+import json
 import sys
 import time
 from pathlib import Path
@@ -44,9 +45,18 @@ VALID_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 SEL_NEW_CHAT = "New chat"
 SEL_UPLOAD_MENU = "Upload & tools"      # the "+" button
 SEL_UPLOAD_FILES = "Upload files"       # menu item that opens the file picker
-SEL_COMPOSER = 'div.ql-editor[contenteditable="true"]'
 SEL_SEND = "Send message"
 SEL_DOWNLOAD = "Download full size image"
+
+# Gemini has changed the editor markup across updates. Try a few common patterns.
+COMPOSER_SELECTORS = [
+    'div.ql-editor[contenteditable="true"]',
+    'div[contenteditable="true"]',
+    'div[role="textbox"]',
+    'textarea',
+    'div[aria-label*="Prompt"]',
+    'div[aria-label*="message"]',
+]
 
 # Strong instruction appended to your config prompt.
 BASE_PROMPT = (
@@ -56,6 +66,51 @@ BASE_PROMPT = (
     "any text into a different modern font, improve lighting, use a clean "
     "background, and make it e-commerce ready. Output only the final image."
 )
+
+
+def build_product_context_prompt(product_dir: Path) -> str:
+    """Create a title/description-aware prompt for a specific product."""
+    prompt = BASE_PROMPT
+    product_json = product_dir / "product.json"
+    if not product_json.exists():
+        return prompt
+
+    try:
+        product = json.loads(product_json.read_text(encoding="utf-8"))
+    except Exception:
+        return prompt
+
+    title = (product.get("title") or "").strip()
+    description_bits = product.get("about_this_item") or []
+    description = " ".join(str(bit).strip() for bit in description_bits if str(bit).strip())
+    details = product.get("all_details") or {}
+    helper_bits = []
+
+    if title:
+        helper_bits.append(f"Product title: {title}")
+    if description:
+        helper_bits.append(f"Product description summary: {description[:1200]}")
+
+    for key in ["Material", "Colour", "Theme", "Item Type Name", "Category", "Pattern"]:
+        value = details.get(key)
+        if value:
+            helper_bits.append(f"{key}: {value}")
+
+    if not helper_bits:
+        return prompt
+
+    return (
+        prompt
+        + "\n\nPRODUCT CONTEXT TO FOLLOW:\n- "
+        + "\n- ".join(helper_bits)
+        + "\n\nUse this exact product context to decide the correct background theme, "
+        "scene styling, size relationship, and composition. Do not apply a generic "
+        "religious background unless the title/description truly supports it. The "
+        "background must be visibly different from the original photo; keep the "
+        "product locked, but replace the source backdrop, props, and lighting with a "
+        "new scene. If the theme is unclear, still make a subtle but clear "
+        "background change so it does not look like a duplicate."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -79,29 +134,48 @@ def connect(p, cdp_port):
     return browser, page
 
 
+def find_composer(page):
+    """Return the first visible Gemini composer locator from a short list of fallbacks."""
+    for selector in COMPOSER_SELECTORS:
+        try:
+            loc = page.locator(selector).first
+            if loc.count() > 0:
+                try:
+                    if loc.is_visible():
+                        return loc
+                except Exception:
+                    return loc
+        except Exception:
+            pass
+    return None
+
+
 def ensure_signed_in(page):
     """Make sure the Gemini composer is present (i.e. we're signed in)."""
     if "gemini.google.com" not in (page.url or ""):
         page.goto("https://gemini.google.com/app", wait_until="domcontentloaded")
         page.wait_for_timeout(4000)
-    try:
-        page.wait_for_selector(SEL_COMPOSER, timeout=20000)
-        return True
-    except Exception:
-        print(
-            "  ! Could not find the Gemini prompt box.\n"
-            "    In the Chrome window, sign in and open gemini.google.com, then re-run."
-        )
-        return False
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        if find_composer(page):
+            return True
+        page.wait_for_timeout(1000)
+    print(
+        "  ! Could not find the Gemini prompt box.\n"
+        "    In the Chrome window, sign in and open gemini.google.com, then re-run."
+    )
+    return False
 
 
 def start_new_chat(page):
     try:
         page.keyboard.press("Escape")
-        page.get_by_role("button", name=SEL_NEW_CHAT).first.click()
+        if page.get_by_role("button", name=SEL_NEW_CHAT).count() > 0:
+            page.get_by_role("button", name=SEL_NEW_CHAT).first.click()
+        else:
+            page.goto("https://gemini.google.com/app", wait_until="domcontentloaded")
         page.wait_for_timeout(1500)
     except Exception:
-        # Fallback: reload the app
         page.goto("https://gemini.google.com/app", wait_until="domcontentloaded")
         page.wait_for_timeout(3000)
 
@@ -118,15 +192,30 @@ def upload_photo(page, photo: Path):
 
 
 def send_prompt(page, prompt: str):
-    composer = page.locator(SEL_COMPOSER).first
+    composer = None
+    for _ in range(5):
+        composer = find_composer(page)
+        if composer is not None:
+            break
+        page.wait_for_timeout(1000)
+    if composer is None:
+        raise RuntimeError("Gemini composer not found; page may still be loading or sign-in flow is incomplete.")
+
     composer.wait_for(state="visible", timeout=20000)
     composer.click()
     page.wait_for_timeout(300)
-    # insert_text pastes the whole prompt at once — far more reliable than
-    # per-character typing on Gemini's Quill editor (which can hang).
+
+    # insert_text pastes the full prompt at once — more reliable than typing
+    # one character at a time through Gemini's editor.
     page.keyboard.insert_text(prompt)
     page.wait_for_timeout(500)
-    page.get_by_role("button", name=SEL_SEND).first.click()
+
+    send_btn = page.get_by_role("button", name=SEL_SEND)
+    if send_btn.count() == 0:
+        send_btn = page.get_by_role("button", name="Send")
+    if send_btn.count() == 0:
+        raise RuntimeError("Gemini Send button not found.")
+    send_btn.first.click()
 
 
 def make_square(path: Path, size: int):
@@ -142,32 +231,49 @@ def make_square(path: Path, size: int):
 
 
 def _grab_image_dataurl(page):
-    """
-    Draw the most recent AI-generated image onto a canvas and export it as a
-    PNG data URL. This avoids network fetches (blocked by Gemini's CSP) and
-    works because blob-URL images are same-origin (canvas isn't tainted).
-    Returns a data URL string, or None, or "ERROR:<msg>".
-    """
-    return page.evaluate(
-        r"""
-        () => {
-          const imgs = [...document.querySelectorAll('img')].filter(
-            im => im.naturalWidth > 300 &&
-                  (im.alt || '').toLowerCase().includes('ai generated'));
-          if (!imgs.length) return null;
-          const img = imgs[imgs.length - 1];
-          try {
-            const c = document.createElement('canvas');
-            c.width = img.naturalWidth;
-            c.height = img.naturalHeight;
-            c.getContext('2d').drawImage(img, 0, 0);
-            return c.toDataURL('image/png');
-          } catch (e) {
-            return 'ERROR:' + e.message;
-          }
-        }
         """
-    )
+        Draw the most recent AI-generated image onto a canvas and export it as a
+        PNG data URL. This avoids network fetches (blocked by Gemini's CSP) and
+        works because blob-URL images are same-origin (canvas isn't tainted).
+        Returns a data URL string, or None, or "ERROR:<msg>".
+        """
+        # Prefer the image that belongs to the most-recent "Download full size image"
+        # button, falling back to the last AI-generated <img> if necessary.
+        return page.evaluate(
+                r"""
+                () => {
+                    try {
+                        const btns = [...document.querySelectorAll('button[aria-label="Download full size image"]')];
+                        let img = null;
+                        if (btns.length) {
+                            const btn = btns[btns.length - 1];
+                            // Walk up the DOM a few levels to find a container with the image.
+                            let el = btn;
+                            for (let i = 0; i < 8 && el; i++) {
+                                const found = el.querySelector && el.querySelector('img');
+                                if (found && found.naturalWidth > 300) { img = found; break; }
+                                el = el.parentElement;
+                            }
+                        }
+                        // Fallback: pick the last AI-generated <img> in the document.
+                        if (!img) {
+                            const imgs = [...document.querySelectorAll('img')].filter(
+                                im => im.naturalWidth > 300 && (im.alt || '').toLowerCase().includes('ai generated')
+                            );
+                            if (imgs.length) img = imgs[imgs.length - 1];
+                        }
+                        if (!img) return null;
+                        const c = document.createElement('canvas');
+                        c.width = img.naturalWidth;
+                        c.height = img.naturalHeight;
+                        c.getContext('2d').drawImage(img, 0, 0);
+                        return c.toDataURL('image/png');
+                    } catch (e) {
+                        return 'ERROR:' + (e && e.message ? e.message : String(e));
+                    }
+                }
+                """
+        )
 
 
 def wait_and_download(page, dest: Path, timeout_s: int = 180) -> bool:
@@ -214,12 +320,24 @@ def wait_and_download(page, dest: Path, timeout_s: int = 180) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Batch-aware selection
+# ---------------------------------------------------------------------------
+def get_batch_product_dirs(data_dir: Path, batch: str | None = None):
+    """Return only folders associated with the current run, if a batch is active."""
+    dirs = sorted(d for d in data_dir.iterdir() if d.is_dir())
+    active_batch = batch if batch is not None else config.BATCH
+    if not active_batch:
+        return dirs
+    return [d for d in dirs if (db.get(d.name) or {}).get("batch") == active_batch]
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 def run(cdp_port: int, limit_per_product: int):
-    product_dirs = sorted(d for d in config.DATA_DIR.iterdir() if d.is_dir())
+    product_dirs = get_batch_product_dirs(config.DATA_DIR)
     if not product_dirs:
-        print("No product folders in data/. Run scrape.py first.")
+        print("No product folders in data/ for the current batch. Run scrape.py first.")
         return
 
     with sync_playwright() as p:
@@ -256,7 +374,7 @@ def run(cdp_port: int, limit_per_product: int):
                 try:
                     start_new_chat(page)
                     upload_photo(page, photo)
-                    send_prompt(page, BASE_PROMPT)
+                    send_prompt(page, build_product_context_prompt(pdir))
                     print("    waiting for Gemini to generate...")
                     if wait_and_download(page, dest):
                         print(f"    ✓ saved {dest.name}")

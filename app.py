@@ -156,7 +156,7 @@ links = st.text_area("Amazon product links (one per line)", height=150,
 c1, c2, c3 = st.columns(3)
 download_limit = c1.number_input("Photos to DOWNLOAD / product", 1, 20, 5)
 recreate_limit = c2.number_input("Photos to RECREATE / product", 1, 10, 3)
-price_mult = c3.number_input("Price multiplier (× Amazon)", 1.0, 20.0, 3.0, 0.5)
+price_mult = c3.number_input("Price multiplier (× Amazon)", 1.0, 20.0, 6.0, 0.5)
 
 if st.button("▶ Run pipeline", type="primary", use_container_width=True):
     urls = [ln.strip() for ln in links.splitlines() if ln.strip().lower().startswith("http")]

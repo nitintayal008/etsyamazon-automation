@@ -8,7 +8,7 @@ venv/
 
 # Environment variables and secrets
 .env
-
+data/
 # Database files
 *.db
 pipeline.db

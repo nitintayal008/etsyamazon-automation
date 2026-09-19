@@ -109,11 +109,38 @@ def create_draft(folder: Path):
 
     # 2. Item Details
     click_text("Item Details"); wait(2)
-    js("document.querySelector('#listing-editor_category-search-typeahead').focus()")
-    type_text(CATEGORY); wait(3)
-    js("""(()=>{const t=%s;const e=[...document.querySelectorAll('li,[role=option],button')]
-        .find(x=>x.textContent.trim().replace(/Physical.*/,'').trim()===t);if(e)e.click();})()"""
-        % json.dumps(CATEGORY))
+    js("""(()=>{ const el=document.querySelector('#listing-editor_category-search-typeahead'); if(el){ el.focus(); } })()""")
+    type_text(CATEGORY); wait(1.5)
+    category_selected = js("""(()=>{
+        const t=%s;
+        const input = document.querySelector('#listing-editor_category-search-typeahead');
+        const listbox = input ? input.closest('[role="combobox"]')?.querySelector('[role="listbox"]') : null;
+        const menu = listbox || document.querySelector('[aria-expanded="true"] [role="listbox"], [role="listbox"]');
+        if (!menu) return false;
+        const candidates=[...menu.querySelectorAll('[role="option"], li, button')]
+            .filter(el => {
+                const txt=(el.textContent||'').replace(/\\s+/g,' ').trim();
+                const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                return !!txt && (!rect || (rect.width > 0 && rect.height > 0));
+            });
+        if (!candidates.length) return false;
+        candidates[0].click();
+        return true;
+    })()""" % json.dumps(CATEGORY))
+    if not category_selected:
+        js("""(()=>{
+            const candidates=[...document.querySelectorAll('li[role="option"], [role="option"], li, button, div[role="option"]')]
+                .filter(el => {
+                    const txt=(el.textContent||'').replace(/\\s+/g,' ').trim();
+                    const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                    const visible = !!txt && (!rect || (rect.width > 0 && rect.height > 0));
+                    const inMenu = !!el.closest('[role="listbox"], [aria-expanded="true"], ul, div[role="list"]');
+                    return visible && inMenu;
+                });
+            if (!candidates.length) return false;
+            candidates[0].click();
+            return true;
+        })()""")
     wait(1)
     select_by_text('#when-made-select', WHEN_MADE_TEXT)
     set_react('#listing-title-input', title); wait(0.4)
@@ -141,7 +168,7 @@ def create_draft(folder: Path):
     click_text("Change profile"); wait(2.5)
     if not apply_profile(PROCESSING_LBL): print("  !! processing profile not found")
     wait(2)
-    click_text("Select profile"); wait(2.5)
+    click_text("Select profile"); wait(5.5)
     if not apply_profile(DELIVERY_LBL): print("  !! delivery profile not found")
     wait(2)
 

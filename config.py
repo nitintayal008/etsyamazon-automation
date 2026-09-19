@@ -22,56 +22,82 @@ PAGE_TIMEOUT = 60_000   # how long (ms) to wait for a page to load
 
 # --- Gemini image step -----------------------------------------------------
 # The instruction sent to Gemini for each photo. Tweak the wording to taste.
-IMAGE_PROMPT = """Create a premium e-commerce product listing image using the provided product photo as the only reference.
+IMAGE_PROMPT = """# Product Image Recreation & Editing Prompt
+Recreate the provided product image as a high-quality **1024 × 1024 px** e-commerce product image.
 
-PRIMARY GOAL
-Recreate the product exactly as it appears while placing it in a beautiful, high-end home décor inspired scene that increases click-through rate and looks suitable for Amazon, Etsy, Shopify, or other online marketplaces.
+**FIRST, READ THE PRODUCT CONTEXT CAREFULLY:**
 
-PRODUCT ACCURACY (Highest Priority)
-- Preserve the product's exact shape, dimensions, proportions, colours, materials, texture, finish, edges, patterns, and every physical detail.
-- Do NOT redesign, simplify, enhance, or invent any product features.
-- Do NOT change the product size, thickness, artwork, or construction.
-- The product must be instantly recognizable as the original.
+- Use the product's **title, description, keywords, material, size, purpose, and theme** as the primary guide for the final composition.
+- Infer the product's real category and intended use from the title and product description before choosing the background or styling.
+- Do **not** force a generic religious background or decorative theme if the title/description suggests a different product style.
+- Match the background, props, and staging to the product's actual theme, setting, and proportions.
+- The recreated scene should feel designed around this specific item, not a generic template.
 
-IMAGE IMPROVEMENTS
-- Remove all logos, watermarks, trademarks, and branding.
-- If any text exists on the product, recreate it in a clean modern font with a fresh layout while preserving the meaning.
-- Improve sharpness, clarity, exposure, contrast, and colour accuracy.
-- Use soft premium studio lighting with realistic shadows and subtle reflections.
-- Make the product look new, clean, and professionally photographed.
+**PRODUCT MUST REMAIN EXACTLY THE SAME:**
 
-BACKGROUND & STYLING
-- Create a bright luxury home décor setting with a clean, elegant aesthetic.
-- Use neutral colours such as white, beige, cream, light wood, marble, or soft grey.
-- Add tasteful décor elements only if they complement the product (minimal plants, books, candles, ceramic vases, linen fabric, wooden shelves, etc.).
-- Keep the background uncluttered and softly blurred so the product remains the clear focal point.
-- Maintain a premium lifestyle feel without distracting from the product.
+- Do **not** change the product in any way.
+- Preserve the exact **shape, size, proportions, dimensions, color, finish, texture, material, design, patterns, details, edges, structure, and lighting on the product**.
+- Do not redesign, retouch, reshape, recolor, enhance, or modify any part of the actual product.
+- The final product must look exactly like the original reference.
+- Keep the product scale realistic relative to the surrounding scene. If the product is small, do not make it look oversized; if it is large, do not shrink it unnaturally.
 
-COMPOSITION
-- 1:1 square aspect ratio (2048×2048 preferred).
-- Center the product with balanced spacing.
-- Occupy approximately 75–85% of the frame.
-- Leave comfortable margins so the image works as a marketplace thumbnail.
-- Use a slightly elevated front perspective unless the original angle should be preserved.
+**THEME / BACKGROUND MATCHING RULES:**
 
-QUALITY
-- Ultra-realistic product photography.
-- Commercial advertising quality.
-- High dynamic range.
-- Crisp focus.
-- Natural colours.
-- Premium catalogue aesthetic.
-- Marketplace-ready.
+- Choose the background and surroundings based on the product's actual title and description, not on a default religious or decorative style.
+- If the product is spiritual or devotional, use a tasteful spiritual setting such as mandir/pooja-room styling, Indian temple décor, and devotional ambience that still feels premium and clean.
+- If the product is non-religious, use a matching home-decor, lifestyle, or product-display scene appropriate to that theme.
+- If the title suggests gifting, festive décor, kitchen use, home décor, office décor, handicraft, or utility, the surroundings should reflect that category and use-case.
+- Props, accessories, and environment should support the product's theme and intended setting without overpowering it.
+- Keep the product as the clear focal point in a balanced composition.
+- The final background must be noticeably different from the original uploaded photo. Do not recreate the same backdrop, same room, same props, or same composition as the source image.
+- If the product's theme is unclear or cannot be strongly inferred, still change the background substantially: use a new environment, different lighting, cleaner setup, and a lightly altered composition so it does not look like a duplicate of the original shot.
 
-STRICT RULES
-- Do not change the product itself.
-- Do not add or remove physical features.
-- Do not crop any part of the product.
-- Do not distort proportions.
-- Do not generate a different version of the product.
-- Only enhance the presentation, lighting, background, and typography.
+**REMOVE BRANDING:**
 
-Output a single high-resolution square image with no borders, no extra text, no watermark, and no branding."""
+- Remove any **brand box, packaging box, brand name, brand logo, watermark, sticker, or manufacturer branding** visible in the image.
+- Do not replace the removed branding with another brand or logo.
+
+**MEASUREMENT INFORMATION:**
+
+- If the original image contains a **measurement/dimension graphic** showing length, width, height, diameter, or other product dimensions, **keep the measurement graphic and measurements exactly as shown**.
+- Do not change the actual measurement values.
+- Keep dimension lines, arrows, and measurement indicators.
+- If there is explanatory text about the measurements or product, rewrite it in a **different, clean, modern font** while preserving the meaning and accuracy.
+- Make sure the measurement information remains clearly readable and professionally presented.
+
+**BACKGROUND & ENVIRONMENT:**
+Replace the original background with a realistic, premium **environment that matches the product's theme**. Suitable options may include:
+
+- Elegant Indian home interiors
+- Mandir / pooja-room styling for devotional items
+- Living-room décor for home and gifting products
+- Minimal modern luxury styling for premium decor pieces
+- Festive or spiritual scene only when the title/description supports it
+- Clean product-stand display for practical utility items
+
+The background should complement the product without distracting from it. Keep the product as the **main focal point**.
+
+**LIGHTING & QUALITY:**
+
+- Use realistic professional studio/lifestyle lighting.
+- Maintain the product's original colors and appearance accurately.
+- Add natural shadows and realistic depth.
+- Ensure sharp product details and clean edges.
+- Create a premium, polished e-commerce appearance.
+- Avoid excessive reflections, artificial effects, or over-processing.
+
+**COMPOSITION:**
+
+- Product should be clearly visible and properly centered.
+- Use a clean, balanced composition suitable for an online marketplace listing.
+- Do not crop or hide important parts of the product.
+- Keep sufficient space around the product.
+- Match the scene to the real item category and use-case.
+- Make the final image look like a professionally photographed premium product shot.
+
+**IMPORTANT:** The product itself is **locked**. Only the background, surrounding environment, and non-essential presentation elements may be changed. **Never alter the actual product.**
+
+**Output size: 1024 × 1024 pixels.**"""
 
 # How many of the scraped photos to DOWNLOAD per product.
 DOWNLOAD_LIMIT = 5
@@ -83,7 +109,7 @@ MAX_IMAGES_PER_PRODUCT = 3
 PRICE_MULT = 3
 
 # Every recreated image is resized to exactly this many pixels, square.
-OUTPUT_SIZE = 1000
+OUTPUT_SIZE = 1024
 
 # --- UI overrides ----------------------------------------------------------
 # The Streamlit app writes settings.json; if present it overrides the numbers

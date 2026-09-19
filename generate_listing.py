@@ -74,39 +74,37 @@ Rules: title <= 135 chars; exactly 13 tags; each tag <= 20 chars. Output only th
 # ---------------------------------------------------------------------------
 # Read Gemini's JSON answer back out of the page
 # ---------------------------------------------------------------------------
-def read_json_response(page, timeout_s=120):
+def read_json_response(page, timeout_s=60):
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         page.wait_for_timeout(2000)
         blocks = page.evaluate(
-            "() => [...document.querySelectorAll('code')].map(c => c.innerText)"
+            """() => [...document.querySelectorAll('code, pre, .model-response-text, [data-message-author-role="model"], message-content, .markdown')]
+                .map(c => c.innerText).filter(Boolean)"""
         )
-        # Try the code blocks (newest first) for a complete JSON object.
+        # Try the newest response containers first; Gemini's markup changes often.
         for raw in reversed(blocks or []):
             data = _try_parse(raw)
             if data:
                 return data
-        # Fallback: scan the whole response text for a {...} block.
-        text = page.evaluate(
-            "() => { const e=[...document.querySelectorAll('.model-response-text')];"
-            " return e.length ? e[e.length-1].innerText : ''; }"
-        )
-        data = _try_parse(text)
-        if data:
-            return data
     return None
 
 
 def _try_parse(raw):
-    if not raw or "{" not in raw:
+    if not raw:
         return None
-    snippet = raw[raw.find("{"): raw.rfind("}") + 1]
-    try:
-        data = json.loads(snippet)
-    except Exception:
-        return None
-    if isinstance(data, dict) and "title" in data and "tags" in data:
-        return data
+
+    # Use JSONDecoder so braces inside descriptions do not break extraction.
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"\{", raw):
+        try:
+            data, _ = decoder.raw_decode(raw[match.start():])
+        except json.JSONDecodeError:
+            continue
+        if (isinstance(data, dict)
+                and isinstance(data.get("title"), str)
+                and isinstance(data.get("tags"), list)):
+            return data
     return None
 
 
@@ -193,6 +191,9 @@ def save_listing(folder, title, description, tags):
 # ---------------------------------------------------------------------------
 def run(cdp_port=9222, overwrite=False):
     product_dirs = sorted(d for d in config.DATA_DIR.iterdir() if d.is_dir())
+    if config.BATCH:
+        product_dirs = [d for d in product_dirs
+                        if (db.get(d.name) or {}).get("batch") == config.BATCH]
     if not product_dirs:
         print("No product folders in data/. Run scrape.py first.")
         return
